@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""
+Image Generation with Pre-trained Models (Stable Diffusion)
+Generates an image from a text prompt using runwayml/stable-diffusion-v1-5.
+"""
+
+import argparse
+import torch
+from diffusers import StableDiffusionPipeline
+from PIL import Image
+import os
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate an image from a text prompt using Stable Diffusion.")
+    parser.add_argument("--prompt", type=str, default="A beautiful sunset over a mountain lake, digital art",
+                        help="Text prompt for image generation")
+    parser.add_argument("--output", type=str, default="generated_image.png",
+                        help="Output filename (e.g., output.png)")
+    parser.add_argument("--steps", type=int, default=30,
+                        help="Number of inference steps (more = better quality but slower)")
+    parser.add_argument("--guidance", type=float, default=7.5,
+                        help="Guidance scale (how closely to follow the prompt)")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="Random seed for reproducibility")
+    args = parser.parse_args()
+
+    # Set up device (CUDA > MPS > CPU)
+    if torch.cuda.is_available():
+        device = "cuda"
+        torch_dtype = torch.float16
+        print("Using GPU (CUDA)")
+    elif torch.backends.mps.is_available():
+        device = "mps"
+        torch_dtype = torch.float32
+        print("Using Apple MPS (Metal Performance Shaders)")
+    else:
+        device = "cpu"
+        torch_dtype = torch.float32
+        print("Using CPU (this will be slow)")
+
+    # Load the pre-trained Stable Diffusion pipeline
+    model_id = "runwayml/stable-diffusion-v1-5"
+    print(f"Loading model {model_id}...")
+    pipe = StableDiffusionPipeline.from_pretrained(
+        model_id,
+        torch_dtype=torch_dtype,
+        safety_checker=None,  # Disable safety checker for simplicity (or keep it)
+        requires_safety_checker=False
+    )
+    pipe = pipe.to(device)
+
+    # Enable memory efficient attention if available (optional)
+    if device == "cuda":
+        pipe.enable_attention_slicing()
+
+    # Set seed for reproducibility
+    generator = None
+    if args.seed is not None:
+        generator = torch.Generator(device=device).manual_seed(args.seed)
+
+    # Generate the image
+    print(f"Generating image for prompt: \"{args.prompt}\"")
+    with torch.autocast(device if device != "mps" else "cpu", enabled=(device == "cuda")):
+        image: Image.Image = pipe(
+            args.prompt,
+            num_inference_steps=args.steps,
+            guidance_scale=args.guidance,
+            generator=generator
+        ).images[0]
+
+    # Save the image
+    output_path = args.output
+    image.save(output_path)
+    print(f"Image saved as {output_path}")
+
+    # Optionally show the image
+    try:
+        image.show()
+    except Exception:
+        print("Could not display image automatically. Please open it manually.")
+
+
+if __name__ == "__main__":
+    main()
